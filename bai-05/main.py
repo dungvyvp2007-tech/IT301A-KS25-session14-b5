@@ -17,7 +17,52 @@ def show_menu():
 
 def main():
     """Vòng lặp menu: đọc lựa chọn 1-5; lỗi dữ liệu in "Lỗi: <thông báo>"."""
-    raise NotImplementedError
+    index = build_index(make_blacklist())
+    first_menu = True
+
+    while True:
+        if first_menu:
+            show_menu()
+            first_menu = False
+        else:
+            print("\n[menu chính]")
+
+        choice = input("Chọn chức năng (1-5): ").strip()
+
+        if choice == "1":
+            account_text = input("Tài khoản nhận: ")
+            amount_text = input("Số tiền: ")
+            try:
+                print(check_transfer(index, account_text, amount_text))
+            except ValueError as exc:
+                print(f"Lỗi: {exc}")
+
+        elif choice == "2":
+            account_text = input("Tài khoản cảnh báo: ")
+            try:
+                normalized = add_to_blacklist(index, account_text)
+                print(f"Đã thêm tài khoản {normalized} vào danh sách cảnh báo")
+            except ValueError as exc:
+                print(f"Lỗi: {exc}")
+
+        elif choice == "3":
+            batch_text = input("Danh sách tài khoản (cách nhau dấu phẩy): ")
+            blocked_count, total_count, blocked = screen_batch(index, batch_text)
+            print(f"Bị chặn: {blocked_count}/{total_count}")
+            if blocked:
+                print("Danh sách bị chặn:", ", ".join(blocked))
+
+        elif choice == "4":
+            rows = bench(SIZES, queries=2000)
+            print("n | list (ms) | set (ms)")
+            for n, list_ms, set_ms in rows:
+                print(f"{n} | {list_ms:.1f} | {set_ms:.2f}")
+
+        elif choice == "5":
+            break
+
+        else:
+            print("Lỗi: Lựa chọn không hợp lệ")
 
 
 if __name__ == "__main__":
