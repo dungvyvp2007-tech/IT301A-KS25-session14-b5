@@ -14,41 +14,31 @@ def money(amount):
 
 def normalize_account(text):
     """Bỏ dấu cách, dấu gạch; hợp lệ khi gồm 9 đến 14 chữ số."""
-    cleaned = text.strip().replace(" ", "").replace("-", "")
-    if not cleaned.isdigit() or not (9 <= len(cleaned) <= 14):
+    clean = text.replace(" ", "").replace("-", "")
+    if not (9 <= len(clean) <= 14 and clean.isascii() and clean.isdigit()):
         raise ValueError("Số tài khoản phải gồm 9 đến 14 chữ số")
-    return cleaned
+    return clean
 
 
 def build_index(accounts):
     """Set các số tài khoản đã chuẩn hóa (tạo một lần, tra nhiều lần)."""
-    index = set()
-    for acc in accounts:
-        # Bỏ qua mục lỗi nếu dữ liệu mẫu có rác, vẫn chuẩn hóa số hợp lệ
-        try:
-            index.add(normalize_account(acc))
-        except ValueError:
-            continue
-    return index
-
-
-def _parse_amount(amount_text):
-    """Kiểm tra số tiền là số nguyên >= 10000."""
-    raw = amount_text.strip()
-    # Chỉ chấp nhận số nguyên dương thuần chữ số (loại số âm, thập phân, chữ)
-    if not raw.isdigit():
-        raise ValueError("Số tiền phải là số nguyên từ 10000 trở lên")
-    value = int(raw)
-    if value < 10000:
-        raise ValueError("Số tiền phải là số nguyên từ 10000 trở lên")
-    return value
+    return {normalize_account(account) for account in accounts}
 
 
 def check_transfer(index, account_text, amount_text):
     """Dòng kết quả kiểm tra một giao dịch."""
     account = normalize_account(account_text)
-    amount = _parse_amount(amount_text)
+    thong_bao_tien = "Số tiền phải là số nguyên từ 10000 trở lên"
+    if isinstance(amount_text, bool):
+        raise ValueError(thong_bao_tien)
+    try:
+        amount = int(str(amount_text).strip())
+    except ValueError:
+        raise ValueError(thong_bao_tien)
+    if amount < 10000:
+        raise ValueError(thong_bao_tien)
 
+    # Tra cứu trong set (bảng băm): O(1) trung bình.
     if account in index:
         return f"CHẶN: tài khoản {account} nằm trong danh sách cảnh báo"
     return f"Cho phép chuyển {money(amount)}đ tới {account}"
@@ -65,50 +55,39 @@ def add_to_blacklist(index, account_text):
 
 def screen_batch(index, batch_text):
     """Kiểm tra một lô số tài khoản cách nhau dấu phẩy; trả (số bị chặn, tổng số, list số bị chặn theo thứ tự)."""
-    items = [part.strip() for part in batch_text.split(",")]
-    # Lọc bỏ chuỗi rỗng hoàn toàn do dấu phẩy thừa
-    items = [part for part in items if part != ""]
-
+    parts = batch_text.split(",") 
     blocked = []
-    total = 0
-
-    for raw_acc in items:
-        try:
-            account = normalize_account(raw_acc)
-        except ValueError:
-            # Không dừng toàn lô nếu có 1 số sai định dạng
-            continue
-        total += 1
-        if account in index:
+    for raw in parts:
+        account = normalize_account(raw)
+        if account in index:  # O(1) trung bình -> cả lô O(m)
             blocked.append(account)
-
-    return len(blocked), total, blocked
+    return len(blocked), len(parts), blocked
 
 
 def bench(sizes, queries=2000):
     """Mỗi n: (n, ms tra queries lần bằng `in` trên list, ms tra bằng `in` trên set). Dữ liệu dựng ngoài phần tính giờ."""
-    results = []
-
+    rows = []
     for n in sizes:
-        # Dựng dữ liệu và cấu trúc ngoài phần timeit (Bẫy 4)
-        data_list = [f"{190300000000 + i:012d}" for i in range(n)]
-        data_set = set(data_list)
-        query_items = [
-            f"{190300000000 + ((i * 13) % (n * 2)):012d}"
-            for i in range(queries)
-        ]
+        ds_list = [f"{100000000 + i}" for i in range(n)]
+        ds_set = set(ds_list)
+        # Dùng các số không có trong danh sách để phản ánh đúng trường hợp xấu nhất của list.
+        to_find = [f"{900000000 + i}" for i in range(queries)]
 
-        list_sec = timeit.timeit(
-            stmt="for q in query_items: _ = q in data_list",
-            globals={"query_items": query_items, "data_list": data_list},
-            number=1,
-        )
-        set_sec = timeit.timeit(
-            stmt="for q in query_items: _ = q in data_set",
-            globals={"query_items": query_items, "data_set": data_set},
-            number=1,
-        )
+        def search_list():
+            found = 0
+            for acc in to_find:
+                if acc in ds_list:
+                    found += 1
+            return found
 
-        results.append((n, list_sec * 1000.0, set_sec * 1000.0))
+        def search_set():
+            found = 0
+            for acc in to_find:
+                if acc in ds_set:
+                    found += 1
+            return found
 
-    return results
+        ms_list = round(timeit.timeit(search_list, number=1) * 1000, 1)
+        ms_set = round(timeit.timeit(search_set, number=1) * 1000, 2)
+        rows.append((n, ms_list, ms_set))
+    return rows
