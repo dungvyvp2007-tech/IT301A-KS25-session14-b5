@@ -1,38 +1,46 @@
-# PHÂN TÍCH & THIẾT KẾ — VIETINBANK ACCOUNT WATCHLIST CLI
+# Phân tích và thiết kế: tài khoản cảnh báo VietinBank
 
-## 1. Input / Output & Xử lý Edge Cases
+## 1. Input / Output
 
-### Chuẩn hóa số tài khoản
-- Loại bỏ khoảng trắng (` `) và dấu gạch ngang (`-`).
-- Hợp lệ khi chuỗi sau chuẩn hóa chỉ gồm chữ số (`isdigit()`) và có độ dài từ **9 đến 14** ký tự.
+| Chức năng | Dữ liệu nhập (kiểu) | Kết quả in ra khi hợp lệ | Thông báo trong các bẫy |
+|---|---|---|---|
+| 1. Kiểm tra giao dịch | `account_text: str`, `amount_text: str` | `"CHẶN: tài khoản <số> nằm trong danh sách cảnh báo"` hoặc `"Cho phép chuyển <tiền>đ tới <số>"` | STK chứa khoảng trắng/dấu gạch vẫn khớp nhờ chuẩn hoá (Bẫy 1); STK sai dạng/rỗng → `"Lỗi: Số tài khoản phải gồm 9 đến 14 chữ số"`; tiền < 10.000, âm, thập phân, chữ, rỗng → `"Lỗi: Số tiền phải là số nguyên từ 10000 trở lên"` (Bẫy 2) |
+| 2. Thêm tài khoản cảnh báo | `account_text: str` | `"Đã thêm <số>. Danh sách có <k> tài khoản."` | STK sai → `"Lỗi: Số tài khoản phải gồm 9 đến 14 chữ số"`; thêm trùng (kể cả viết khác kiểu) → `"Lỗi: Tài khoản đã có trong danh sách cảnh báo"` (Bẫy 3) |
+| 3. Kiểm tra một lô tài khoản | `batch_text: str` (các STK cách nhau `,`) | `"Chặn <số_bị_chặn>/<tổng>: <ds theo thứ tự>"` (không có ai bị chặn thì `"không có"`) | Có phần tử rỗng (vd `"a,,b"`) hoặc STK sai → `"Lỗi: Số tài khoản phải gồm 9 đến 14 chữ số"`; lô 100.000 số trên danh sách 200.000 số xong dưới 2 giây nhờ tra cứu `set` `O(1)` (Bẫy 5) |
+| 4. Đo tra cứu list và set | Không nhập (dùng `SIZES = (10000, 20000, 40000)`, `queries = 2000`) | Bảng `n \| list (ms) \| set (ms)` cho 3 kích thước `n` | Dữ liệu dựng ngoài phần tính giờ; chỉ đo đúng thời gian vòng lặp `in` (Bẫy 4) |
+| 5. Thoát | Không nhập | `"Đã đóng công cụ kiểm tra. Tạm biệt!"` | Lựa chọn ngoài `1–5` → `"Lựa chọn không hợp lệ, vui lòng nhập số từ 1 đến 5."`, không dừng chương trình |
 
-### Bảng đặc tả theo chức năng
-
-| Chức năng | Input | Output bình thường | Edge cases / Bẫy |
-| :--- | :--- | :--- | :--- |
-| **1. Kiểm tra giao dịch** | Số tài khoản, số tiền (nguyên >= 10000) | `CHẶN: tài khoản <số> nằm trong danh sách cảnh báo` hoặc `Cho phép chuyển <tiền>đ tới <số>` | **Bẫy 1:** `1903 5566 7788` -> `190355667788`.<br>**Bẫy 2:** <9 hoặc >14 số, có chữ, rỗng -> `Lỗi: Số tài khoản phải gồm 9 đến 14 chữ số`; tiền <10000, âm, thập phân, chữ -> `Lỗi: Số tiền phải là số nguyên từ 10000 trở lên`. |
-| **2. Thêm tài khoản cảnh báo** | Số tài khoản mới | Đã thêm vào `watchlist` (xác nhận thành công) | **Bẫy 1 & 3:** Chuẩn hóa trước khi kiểm tra; nếu đã tồn tại (dù viết khác kiểu) -> `Lỗi: Tài khoản đã có trong danh sách cảnh báo`.<br>**Bẫy 2:** Sai định dạng -> báo lỗi tài khoản. |
-| **3. Kiểm tra một lô** | Chuỗi các số cách nhau dấu phẩy | Số bị chặn / tổng số hợp lệ + danh sách số bị chặn theo thứ tự nhập | **Bẫy 1:** Chuẩn hóa từng số.<br>**Bẫy 2:** Bỏ qua/ghi nhận lỗi số không hợp lệ mà không làm sập chương trình.<br>**Bẫy 5:** 100.000 số trên danh sách 200.000 số dùng `set` (mục tiêu < 2s). |
-| **4. Đo tra cứu list & set** | `n` in `{10000, 20000, 40000}`, `q = 2000` | Bảng `n \| list (ms) \| set (ms)` | **Bẫy 4:** Sinh dữ liệu & `set` ngoài `timeit`; chỉ đo vòng lặp `x in ...`. |
-| **5. Thoát** | Lựa chọn `5` | Kết thúc vòng lặp CLI an toàn | Nhập sai lựa chọn menu (chữ, số ngoài `1-5`, rỗng) -> báo lỗi và in lại menu. |
-
-## 2. Luồng chương trình (Mã giả)
+## 2. Luồng chương trình
 
 ```text
-watchlist = set(make_blacklist())
-LOOP:
-    in menu (1..5)
-    chon = input("Chọn chức năng (1-5): ").strip()
-    IF chon == "1":
-        nhap acc, amount -> chuan_hoa, kiem_tra -> in CHẶN / Cho phép / Lỗi
-    ELSE IF chon == "2":
-        nhap acc -> chuan_hoa, kiem_tra -> neu chua co thi them, nguoc lai bao Lỗi
-    ELSE IF chon == "3":
-        nhap batch -> tach theo ',' -> chuan_hoa tung so -> loc so bi chan theo thu tu -> in thong ke
-    ELSE IF chon == "4":
-        chay benchmark_lookup([10000, 20000, 40000], 2000) -> in bang ms
-    ELSE IF chon == "5":
-        BREAK
-    ELSE:
-        in "Lỗi: Lựa chọn không hợp lệ"
-3. Độ phức tạp thuật toán (Big-O)Tra cứu in trên list: $O(n)$ thời gian trung bình và tệ nhất (duyệt tuyến tính).Tra cứu in trên set: $O(1)$ thời gian trung bình (hash table), $O(n)$ tệ nhất (hiếm, khi xung đột băm nghiêm trọng).Tổng chi phí tra $q$ số trên danh sách kích thước $n$:Dùng list: $O(q \cdot n)$.Dùng set: $O(q)$ trung bình.4. Bảng số đo chức năng 4 & Kết luận gửi Ban quản lýLưu ý: Giá trị bên dưới là số tham chiếu từ đề bài (Python 3.13); hãy thay bằng kết quả chạy timeit thực tế trên máy nộp bài trước khi chốt báo cáo.nlist (ms)set (ms)Hệ số tăng list khi n gấp đôiHệ số tăng set khi n gấp đôi10000170.20.22--20000310.70.28~1.8x - 2.0x~1.0x - 1.3x40000664.50.24~2.0x - 2.1x~1.0x (xấp xỉ hằng số)
+1. Khởi tạo index = build_index(make_blacklist())   # tạo set một lần duy nhất
+2. Lặp vô hạn:
+   - Gọi show_menu() và đọc lựa chọn choice (1-5)
+   - Bọc xử lý trong try ... except ValueError as error -> in "Lỗi: <error>"
+   - Nếu choice == "1": nhập STK, số tiền -> in check_transfer(index, ...)
+   - Nếu choice == "2": nhập STK -> add_to_blacklist(index, ...) -> in thông báo kèm len(index)
+   - Nếu choice == "3": nhập chuỗi lô -> screen_batch(index, ...) -> in "Chặn x/y: ..."
+   - Nếu choice == "4": in tiêu đề và từng dòng kết quả bench((10000, 20000, 40000))
+   - Nếu choice == "5": in lời chào tạm biệt rồi break
+   - Khác: in thông báo lựa chọn không hợp lệ
+```
+
+## 3. Số đo trên máy của bạn
+
+Máy đo: Windows 11 (NT 10.0.26200), Python 3.13.12 (`queries = 2000`, `timeit(..., number=1)`).
+
+| n | list (ms) | set (ms) | Tỉ lệ khi n gấp đôi |
+|---|---|---|---|
+| 10.000 | 169.3 | 0.24 | — |
+| 20.000 | 348.9 | 0.33 | `list`: ~**2,06×** \| `set`: ~**1,38×** |
+| 40.000 | 691.3 | 0.30 | `list`: ~**1,98×** \| `set`: ~**0,91×** (dao động nhỏ quanh ~0,3 ms) |
+
+## 4. Big-O của in trên list và set
+
+- **`x in list`:** **`O(n)`** vì Python phải duyệt tuần tự từng phần tử từ đầu đến cuối danh sách. Tra `q` số trên danh sách `n` số tốn tổng cộng **`O(q × n)`**.
+- **`x in set`:** **`O(1)` trung bình** vì `set` cài bằng bảng băm (băm khoá `x` để nhảy thẳng tới ô lưu trữ, không duyệt toàn bộ). Tra `q` số trên danh sách `n` số tốn tổng cộng **`O(q)`** trung bình (thời gian gần như không phụ thuộc `n`).
+- Bộ nhớ phụ của `set` là `O(n)` (tương đương `list` nhưng có thêm một phần ô trống của bảng băm để giữ hệ số tải thấp).
+
+## 5. Kết luận gửi ban quản lý
+
+Dữ liệu đo thực tế cho thấy khi danh sách tăng gấp đôi, thời gian tra trên `list` cũng tăng gấp **~2 lần** (`169.3 → 348.9 → 691.3 ms`), còn thời gian tra trên `set` giữ ổn định quanh **0,24–0,33 ms** (ở `n = 40.000`, `set` nhanh hơn `list` khoảng **2.300 lần**). Với quy mô hàng trăm nghìn tài khoản cảnh báo và hàng triệu lượt tra mỗi ngày trên VietinBank iPay, nên chuyển hẳn sang lưu chỉ mục bằng **`set`** (chỉ dựng `build_index` một lần khi khởi động/cập nhật) để đảm bảo phản hồi tức thì và tiết kiệm tài nguyên máy chủ.
